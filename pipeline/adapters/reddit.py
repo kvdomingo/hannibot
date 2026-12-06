@@ -4,11 +4,8 @@ from typing import Any
 
 from bs4 import BeautifulSoup
 from loguru import logger
-from sqlalchemy import (
-    delete,
-    func as f,
-    select,
-)
+from sqlalchemy import delete, select
+from sqlalchemy import func as f
 
 from common.db import get_db_context
 from common.models import Comeback
@@ -16,12 +13,11 @@ from common.schemas import Comeback as ComebackSchema
 from common.settings import settings
 from pipeline.adapters.base import BaseAdapter
 from pipeline.reddit import get_reddit_client
+from pipeline.utils import get_today
 
 LISTING_TITLE_PATTERN = re.compile(r"^\w+\s+2\d{3}$")
 
 NUMBER_FROM_ORDINAL_PATTERN = re.compile(r"\d{1,2}")
-
-TODAY = datetime.now().date()
 
 
 class RedditAdapter(BaseAdapter):
@@ -41,7 +37,8 @@ class RedditAdapter(BaseAdapter):
         ]
 
         def loop(parsed_date: date):
-            if parsed_date.year >= TODAY.year and parsed_date.month >= TODAY.month:
+            today = get_today()
+            if (parsed_date.year, parsed_date.month) >= (today.year, today.month):
                 return f"{parsed_date.year}/{parsed_date.strftime('%B').lower()}"
             return None
 
@@ -54,7 +51,8 @@ class RedditAdapter(BaseAdapter):
             listings.append(loop(parsed_date))
             if len(listings) == 1:
                 parsed_date = datetime.strptime(title, "%B %Y").date()
-                next_month_date = parsed_date.replace(month=parsed_date.month + 1)
+                y, m = divmod(parsed_date.year * 12 + parsed_date.month, 12)
+                next_month_date = date(y, m + 1, 1)
                 listings.insert(0, loop(next_month_date))
 
         return [listing for listing in listings if listing is not None]
@@ -70,6 +68,9 @@ class RedditAdapter(BaseAdapter):
         logger.info("Processing page source...")
         soup = BeautifulSoup(releases.content_html, "lxml")
         table = soup.find("table")
+        if table is None:
+            return []
+
         thead = table.find("thead")
         head_row = thead.find_all("th")
         headers = [header.text.strip().lower().replace(" ", "_") for header in head_row]

@@ -23,7 +23,7 @@ spec:
           labels:
             {{- include "hannibot.labels" . | nindent 12 }}
         spec:
-          restartPolicy: OnFailure
+          restartPolicy: Never
           containers:
             - name: '{{ .Chart.Name }}-pull-comebacks'
               securityContext:

@@ -13,12 +13,11 @@ from common.models import Comeback
 from common.schemas import Comeback as ComebackSchema
 from common.settings import settings
 from pipeline.adapters.base import BaseAdapter
+from pipeline.utils import get_today
 
 LISTINGS_URL = "https://dbkpop.com/tag/comebacks/"
 
 LISTING_TITLE_PATTERN = re.compile(r"^\w+\s+2\d{3}\b")
-
-TODAY = datetime.now()
 
 DEFAULT_TZ = settings.DEFAULT_TZ
 
@@ -27,11 +26,11 @@ class DbKpopAdapter(BaseAdapter):
     async def get_listings(self):
         logger.info("Retrieving listing URLs...")
         listings = []
-        async with ClientSession() as session:
-            async with session.get(LISTINGS_URL) as res:
-                if not res.ok:
-                    raise HttpProcessingError(code=res.status, message=await res.text())
-                soup = BeautifulSoup(await res.text(), "lxml")
+        async with ClientSession() as session, session.get(LISTINGS_URL) as res:
+            if not res.ok:
+                raise HttpProcessingError(code=res.status, message=await res.text())
+            soup = BeautifulSoup(await res.text(), "lxml")
+
         titles = soup.find_all(attrs={"class": "entry-title"})
         for title in titles:
             anchor = title.find("a")
@@ -41,21 +40,25 @@ class DbKpopAdapter(BaseAdapter):
                 continue
             extracted_date = matches.group()
             parsed_date = datetime.strptime(extracted_date, "%B %Y")
-            if parsed_date.year == TODAY.year and parsed_date.month >= TODAY.month:
+            today = get_today()
+            if parsed_date.year == today.year and parsed_date.month >= today.month:
                 listings.append(anchor.get_attribute_list("href")[0])
+
         return listings
 
     async def get_data(self, url: str):
         logger.info(f"Retrieving URL {url}...")
-        async with ClientSession() as session:
-            async with session.get(url) as res:
-                if not res.ok:
-                    raise HttpProcessingError(code=res.status, message=await res.text())
-                html = await res.text()
+        async with ClientSession() as session, session.get(url) as res:
+            if not res.ok:
+                raise HttpProcessingError(code=res.status, message=await res.text())
+            html = await res.text()
 
         logger.info("Processing page source...")
         soup = BeautifulSoup(html, "lxml")
         table = soup.find("table")
+        if table is None:
+            return []
+
         thead = table.find("thead")
         head_row = thead.find_all("th")
         headers = [header.text.strip().lower().replace(" ", "_") for header in head_row]
@@ -124,6 +127,6 @@ class DbKpopAdapter(BaseAdapter):
                 .returning(Comeback.id)
             )
             await db.commit()
-            status_result["deleted"] += len(dels)
+            status_result["deleted"] += len(list(dels))
 
         return status_result

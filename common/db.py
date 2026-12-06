@@ -1,4 +1,5 @@
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 
 from loguru import logger
 from sqlalchemy.exc import DatabaseError
@@ -33,7 +34,7 @@ async def get_db():
 
 
 @asynccontextmanager
-async def get_db_context() -> AbstractAsyncContextManager[AsyncSession]:
+async def get_db_context() -> AsyncGenerator[AsyncSession]:
     session = session_maker()
     try:
         yield session
